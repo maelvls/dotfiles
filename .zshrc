@@ -503,7 +503,10 @@ fi
 # for multiplexing-like.
 # I'm using https://github.com/gpakosz/.tmux (Oh My Tmux).
 if command -v tmux >/dev/null && [ "$(uname -s)" = "Linux" ]; then
-	[[ ! $TERM =~ screen ]] && [ -z $TMUX ] && [ "$TERM_PROGRAM" != vscode ] && tmux new-session -A -s main
+	# Not inside Rex either (it is a multiplexer already: every block would
+	# attach to the same "main" session), and not without a terminal (Claude
+	# Code sources this file without one).
+	[[ ! $TERM =~ screen ]] && [ -z $TMUX ] && [ "$TERM_PROGRAM" != vscode ] && [ "$TERM_PROGRAM" != rex ] && [ -t 0 ] && tmux new-session -A -s main
 fi
 
 [ -f $HOME/.cargo/env ] && source $HOME/.cargo/env
@@ -649,7 +652,4 @@ export PATH="/opt/homebrew/opt/postgresql@18/bin:$PATH"
 export MIRRORD_CHECK_VERSION=false
 export PATH="$HOME/Library/pnpm/bin:$PATH"
 
-source <(vcpctl completion zsh)
-
 alias v=vcpctl
-source <(vcpctl completion zsh)
