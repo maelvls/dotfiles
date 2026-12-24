@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Wait until Copilot has answered its latest review request on a pull request,
+# then print its review and the inline comments nobody has replied to yet.
+# Read-only: it never requests a review and never posts anything.
+#
+#   copilot-wait <owner/repo> <pr-number> [timeout-in-minutes, default 20]
+#
+# Exit: 0 review printed, 3 no review was ever requested, 8 timed out, 2 usage.
+set -uo pipefail
+
+if [ $# -lt 2 ]; then
+    sed -n '2,8p' "$0" >&2
+    exit 2
+fi
+repo=$1 pr=$2 minutes=${3:-20}
+start=$(date +%s)
+deadline=$((start + minutes * 60))
+
+api() { gh api --paginate --slurp "repos/$repo/$1" 2>/dev/null; }
+
+show() {
+    api "pulls/$pr/reviews" | jq -r '
+        [add[]? | select(.user.login | test("copilot"; "i"))] | last
+        | "== Copilot review of \(.commit_id[:7]), \(.submitted_at)\n\(.body)"'
+    echo
+    echo "== Inline comments without a reply"
+    api "pulls/$pr/comments" | jq -r '
+        (add // []) as $all
+        | [$all[] | .in_reply_to_id // empty] as $answered
+        | [$all[]
+           | select((.user.login | test("copilot"; "i")) and .in_reply_to_id == null)
+           | select(.id as $id | $answered | index($id) | not)]
+        | if length == 0 then "(none)"
+          else .[] | "--- id=\(.id) \(.path):\(.line // .original_line // "file") (\(.original_commit_id[:7]))\n\(.body)\n"
+          end'
+}
+
+while :; do
+    # Requests and reviews are read again on every pass: events sent while
+    # nobody listens are lost.
+    if requested=$(api "issues/$pr/timeline" | jq -r '
+            [add[]? | select(.event == "review_requested" and .requested_reviewer.login == "Copilot") | .created_at] | max // ""') &&
+        reviewed=$(api "pulls/$pr/reviews" | jq -r '
+            [add[]? | select(.user.login | test("copilot"; "i")) | .submitted_at] | max // ""'); then
+        if [ -n "$reviewed" ] && [[ ! "$requested" > "$reviewed" ]]; then
+            show
+            exit
+        fi
+        # The automatic request comes a few seconds after the PR is opened.
+        if [ -z "$requested" ] && [ $(($(date +%s) - start)) -ge "${COPILOT_GRACE:-60}" ]; then
+            echo "No Copilot review was requested on $repo#$pr" >&2
+            exit 3
+        fi
+    else
+        requested=
+        echo "Could not read $repo#$pr, trying again" >&2
+    fi
+
+    left=$((deadline - $(date +%s)))
+    if [ "$left" -le 0 ]; then
+        echo "Copilot did not review $repo#$pr within $minutes minutes" >&2
+        exit 8
+    fi
+    if [ -z "$requested" ]; then
+        sleep 10
+        continue
+    fi
+    gh event listen --resource "https://github.com/$repo/pull/$pr" \
+        --event com.github.pull_request.review.submitted.v1 \
+        --timeout "$((left < 120 ? left : 120))s" >/dev/null 2>&1
+    case $? in
+    0 | 8) ;;
+    *) sleep 20 ;; # no event stream: plain polling
+    esac
+done
