@@ -120,7 +120,9 @@ service's directory), the Makefile, and your memory.
 - **cairn**: the server is deployed as vls.dev's `cairn/README.md` says; the CLI
   and its skills are installed separately.
 - **glcli**: `make install` from a clean checkout of `main`.
-- On a Mac, a launchd agent needs a restart after the install.
+- **On the Mac**: see "On the Mac" below.
+- A site or service deployed by CI (maelvls.github.io): wait for the workflow run
+  of the merge commit, then open the URL.
 - Nothing to deploy (docs, CI): say so.
 
 Then check that the new version is really live: container up on the new image
@@ -128,6 +130,24 @@ and its logs clean, page or endpoint answering, `--version`, and the change
 itself. If it is broken, roll back to the previous image or version and report.
 
 Remove the worktree and the branch you created once merged and deployed.
+
+## On the Mac
+
+`uname` says Darwin. The differences:
+
+- The clones are in `~/code/maelvls/<repo>`, and worktrees go next to them.
+- botwatch: `go install . && launchctl kickstart -k gui/502/com.maelvls.botwatch`.
+  slackcli, glcli, claudenotify: `make install`. cairn's CLI:
+  `go install ./cmd/cairn && cairn skill install`. Otherwise the README, the
+  Makefile, or `go install`.
+- A launchd agent (`com.maelvls.<name>`) needs a restart after the install.
+  Check it with `launchctl print gui/502/com.maelvls.<name> | grep -E 'state|pid'`.
+- vls.dev services are not deployed from there by the steps above, which are for
+  `agent`: follow the service's README.
+- When `~/.claude/bin/ask-mael` exists, ask Maël through it (see
+  `~/.claude/skills/assistant/ASKING.md`):
+  `ask-mael ask --from land --context "<PR link, what>" "<question>"`, then
+  `ask-mael wait <id>` in the background.
 
 ## When to stop and ask
 
