@@ -5,11 +5,12 @@
 #
 #   copilot-wait <owner/repo> <pr-number> [timeout-in-minutes, default 20]
 #
-# Exit: 0 review printed, 3 no review was ever requested, 8 timed out, 2 usage.
+# Exit: 0 review printed, 3 no review was ever requested, 4 Copilot answered that
+# it could not review (its message is printed), 8 timed out, 2 usage.
 set -uo pipefail
 
 if [ $# -lt 2 ]; then
-    sed -n '2,8p' "$0" >&2
+    sed -n '2,9p' "$0" >&2
     exit 2
 fi
 repo=$1 pr=$2 minutes=${3:-20}
@@ -18,13 +19,14 @@ deadline=$((start + minutes * 60))
 
 api() { gh api --paginate --slurp "repos/$repo/$1" 2>/dev/null; }
 
+# Prints nothing and fails when either part cannot be read, so that a failed
+# request never looks like a review without comments.
 show() {
-    api "pulls/$pr/reviews" | jq -r '
+    local review comments
+    review=$(api "pulls/$pr/reviews" | jq -r '
         [add[]? | select(.user.login | test("copilot"; "i"))] | last
-        | "== Copilot review of \(.commit_id[:7]), \(.submitted_at)\n\(.body)"'
-    echo
-    echo "== Inline comments without a reply"
-    api "pulls/$pr/comments" | jq -r '
+        | "== Copilot review of \(.commit_id[:7]), \(.submitted_at)\n\(.body)"') || return
+    comments=$(api "pulls/$pr/comments" | jq -r '
         (add // []) as $all
         | [$all[] | .in_reply_to_id // empty] as $answered
         | [$all[]
@@ -32,7 +34,14 @@ show() {
            | select(.id as $id | $answered | index($id) | not)]
         | if length == 0 then "(none)"
           else .[] | "--- id=\(.id) \(.path):\(.line // .original_line // "file") (\(.original_commit_id[:7]))\n\(.body)\n"
-          end'
+          end') || return
+    printf '%s\n\n== Inline comments without a reply\n%s\n' "$review" "$comments"
+    # Copilot also submits a review to say that it failed or is out of quota.
+    # Only its first line counts: a real review may quote these words.
+    local body=${review#*$'\n'}
+    if [[ "${body%%$'\n'*}" == *"unable to review this pull request"* ]]; then
+        exit 4
+    fi
 }
 
 while :; do
@@ -43,11 +52,11 @@ while :; do
         reviewed=$(api "pulls/$pr/reviews" | jq -r '
             [add[]? | select(.user.login | test("copilot"; "i")) | .submitted_at] | max // ""'); then
         if [ -n "$reviewed" ] && [[ ! "$requested" > "$reviewed" ]]; then
-            show
-            exit
-        fi
+            show && exit 0
+            echo "Could not read the review of $repo#$pr, trying again" >&2
+            requested= # wait with a sleep below: the review event is already past
         # The automatic request comes a few seconds after the PR is opened.
-        if [ -z "$requested" ] && [ $(($(date +%s) - start)) -ge "${COPILOT_GRACE:-60}" ]; then
+        elif [ -z "$requested" ] && [ $(($(date +%s) - start)) -ge "${COPILOT_GRACE:-60}" ]; then
             echo "No Copilot review was requested on $repo#$pr" >&2
             exit 3
         fi

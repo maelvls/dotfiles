@@ -28,6 +28,11 @@ branch (the repo's default branch; `mael-fork` on cairn):
     git -C ~/code/<repo> fetch origin
     git -C ~/code/<repo> worktree add ~/code/<repo>-<topic> -b <topic> origin/<base>
 
+For an existing PR, take its own branch instead: the worktree that already has
+it if there is one (`git worktree list`), else
+`git -C ~/code/<repo> worktree add ~/code/<repo>-<topic> <PR's headRefName>`.
+If the PR is a draft, mark it ready (`gh pr ready`) once the work is finished.
+
 If this session's work sits uncommitted in the main checkout, move only the
 files this session changed. Finish the change, with a test that fails without
 it when it fixes a bug. Run the repo's own checks (CLAUDE.md, README, Makefile)
@@ -83,17 +88,20 @@ Ask for a second round (`--add-reviewer @copilot`, then the script again) only
 if this one found a real bug: wrong in normal use, or losing data. Edge cases,
 docs and style don't need one. Never more than 2 rounds.
 
-On exit 8 (no review in time), check that the request is there, request it once
-more and wait again. If it times out again, leave the PR open and tell Maël
-rather than merging without the review.
+On exit 8 (no review in time) or 4 (Copilot answered that it could not review:
+an error, or no quota left), check that the request is there, request it once
+more and wait again. If it fails again, leave the PR open and tell Maël rather
+than merging without the review.
 
 ## 5. CI and conflicts
 
 Watch `gh pr checks <N> --watch` in the background. "No checks reported" is
 normal on repos without CI (vls.dev, cairn): the local checks are then the only
-ones, so run them on the final commit. Fix real failures; rerun a flake once.
-If the base moved into a conflict, merge `origin/<base>` into the branch and
-run the checks again.
+ones, so run them on the final commit. Elsewhere (the base has
+`.github/workflows` that run on PRs), it means the checks of the last push
+haven't started yet: wait a few seconds and run it again. Fix real failures;
+rerun a flake once. If the base moved into a conflict, merge `origin/<base>`
+into the branch and run the checks again.
 
 ## 6. Merge
 
@@ -115,8 +123,10 @@ service's directory), the Makefile, and your memory.
 - **vls.dev**, on the host `agent`: build the image from a clean worktree at
   `origin/main`, but run `docker compose up -d` for that service from
   `~/code/vls.dev/<service>`, where its state is. First check that the
-  service's files there have no local edits and that its compose file matches
-  `origin/main`. If they differ, stop and tell Maël: don't overwrite.
+  service's files there have no local edits, and that its compose file and the
+  tracked files it mounts (`./go2rtc.yaml` in cam) match `origin/main`: that
+  checkout is often behind, and the new image doesn't bring those files. If they
+  differ, stop and tell Maël: don't overwrite.
 - **cairn**: the server is deployed as vls.dev's `cairn/README.md` says; the CLI
   and its skills are installed separately.
 - **glcli**: `make install` from a clean checkout of `main`.
@@ -136,6 +146,9 @@ Remove the worktree and the branch you created once merged and deployed.
 `uname` says Darwin. The differences:
 
 - The clones are in `~/code/maelvls/<repo>`, and worktrees go next to them.
+- Check `git remote -v` first. In the cairn clone there, `origin` is upstream
+  (`aloisdeniel/cairn`) and the fork is the remote `maelvls`: use `maelvls`
+  wherever this file says `origin`, and pass `-R maelvls/cairn` to `gh`.
 - botwatch: `go install . && launchctl kickstart -k gui/502/com.maelvls.botwatch`.
   slackcli, glcli, claudenotify: `make install`. cairn's CLI:
   `go install ./cmd/cairn && cairn skill install`. Otherwise the README, the
