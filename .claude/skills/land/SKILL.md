@@ -117,6 +117,10 @@ another way: say what is blocked and stop there.
 ## 7. Deploy
 
 Deploy the merged base, never the PR branch, and only what this PR changed.
+Nothing deploys by itself on a merge to `main` unless said below, vls.dev
+included. Fetch again first, and build from a clean worktree at the PR's merge
+commit or a later `origin/<base>` (`gh pr view <N> --json mergeCommit`): a
+clean checkout can still be from before the merge.
 Look for how in the repo's CLAUDE.md, the README (for vls.dev, the README of the
 service's directory), the Makefile, and your memory.
 
@@ -129,7 +133,7 @@ service's directory), the Makefile, and your memory.
   differ, stop and tell Maël: don't overwrite.
 - **cairn**: the server is deployed as vls.dev's `cairn/README.md` says; the CLI
   and its skills are installed separately.
-- **glcli**: `make install` from a clean checkout of `main`.
+- **glcli**: `make install` from that worktree.
 - **On the Mac**: see "On the Mac" below.
 - A site or service deployed by CI (maelvls.github.io): wait for the workflow run
   of the merge commit, then open the URL.
